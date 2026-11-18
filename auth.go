@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -34,7 +33,7 @@ func (s *server) authMiddleware(next http.Handler) http.Handler {
 		}
 		ok, err := s.validatePassword(password, stored)
 		if err != nil {
-			fmt.Printf("error validating password for user: %s, error: %v\n", username, err)
+			s.logger.Error(fmt.Sprintf("error validating password for user: %s, error: %v", username, err))
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
@@ -53,7 +52,7 @@ func (s *server) validatePassword(password, stored string) (bool, error) {
 		return false, nil
 	}
 	if err != nil {
-		fmt.Printf("error validating password: %v\n", err)
+		s.logger.Error(fmt.Sprintf("error validating password: %v", err))
 		return false, err
 	}
 	return true, nil

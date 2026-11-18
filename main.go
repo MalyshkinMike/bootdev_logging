@@ -3,34 +3,70 @@ package main
 import (
 	"context"
 	"flag"
-	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
-
+	"log/slog"
+	"io"
+	"bufio"
+	"fmt"
 	"boot.dev/linko/internal/store"
 )
 
+type closeFunc func() error
+
+func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
+	if logFilePath != "" {
+		file, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to open log file: %w", err)
+		}
+		bufferedFile := bufio.NewWriterSize(file, 8192)
+		multiWriter := io.MultiWriter(os.Stderr, bufferedFile)
+		return slog.New(slog.NewTextHandler(multiWriter, nil)), closeFunc(func() error {
+			if err := bufferedFile.Flush(); err != nil {
+				return err
+			}
+			if err = file.Close(); err != nil {
+				return err
+			}
+			return nil
+		}), nil
+	}
+	return slog.New(slog.NewTextHandler(os.Stderr, nil)), closeFunc(func() error { return nil }), nil
+}
+
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-
 	httpPort := flag.Int("port", 8899, "port to listen on")
 	dataDir := flag.String("data", "./data", "directory to store data")
 	flag.Parse()
-
+	slog.Info("Linko is running on http://localhost:%d", *httpPort)
 	status := run(ctx, cancel, *httpPort, *dataDir)
 	cancel()
+	slog.Info("Linko is shutting down")
 	os.Exit(status)
 }
 
 func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir string) int {
-	st, err := store.New(dataDir)
+	logger, closeFunction, err := initializeLogger(os.Getenv("LINKO_LOG_FILE"))
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "failed to create store: %v\n", err)
+		slog.Error(fmt.Sprintf("failed to initialize logger: %v", err))
 		return 1
 	}
-	s := newServer(*st, httpPort, cancel)
+	defer func() {
+		err := closeFunction()
+		if err != nil {
+			slog.Error(fmt.Sprintf("Error cleaning up: %v", err))
+		}
+	}()
+	st, err := store.New(dataDir, logger)
+	if err != nil {
+		logger.Error(fmt.Sprintf("failed to create store: %v", err))
+		return 1
+	}
+	s := newServer(*st, httpPort, cancel, logger)
 	var serverErr error
 	go func() {
 		serverErr = s.start()
@@ -41,11 +77,11 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 	defer cancel()
 
 	if err := s.shutdown(shutdownCtx); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to shutdown server: %v\n", err)
+		s.logger.Error(fmt.Sprintf("failed to shutdown server: %v", err))
 		return 1
 	}
 	if serverErr != nil {
-		fmt.Fprintf(os.Stderr, "server error: %v\n", serverErr)
+		s.logger.Error(fmt.Sprintf("server error: %v", serverErr))
 		return 1
 	}
 	return 0
