@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"time"
 	"log/slog"
-	"io"
 	"bufio"
 	"fmt"
 	"boot.dev/linko/internal/store"
@@ -23,15 +22,15 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 			return nil, nil, fmt.Errorf("failed to open log file: %w", err)
 		}
 		bufferedFile := bufio.NewWriterSize(file, 8192)
-		fileHandler := slog.NewTextHandler(bufferedFile, &slog.HandlerOptions {
+		infoHandler := slog.NewTextHandler(bufferedFile, &slog.HandlerOptions {
 			Level: slog.LevelInfo,
 		})
-		stderHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions {
+		debugHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions {
 			Level: slog.LevelDebug,
 		})
 		return slog.New(slog.NewMultiHandler(
-				fileHandler,
-				stderHandler,
+				infoHandler,
+				debugHandler,
 			)), closeFunc(func() error {
 			if err := bufferedFile.Flush(); err != nil {
 				return err
@@ -52,10 +51,8 @@ func main() {
 	httpPort := flag.Int("port", 8899, "port to listen on")
 	dataDir := flag.String("data", "./data", "directory to store data")
 	flag.Parse()
-	slog.Info("Linko is running on http://localhost:%d", *httpPort)
 	status := run(ctx, cancel, *httpPort, *dataDir)
 	cancel()
-	slog.Info("Linko is shutting down")
 	os.Exit(status)
 }
 
@@ -77,6 +74,7 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 		return 1
 	}
 	s := newServer(*st, httpPort, cancel, logger)
+	s.logger.Debug(fmt.Sprintf("Linko is running on http://localhost:%v", httpPort))
 	var serverErr error
 	go func() {
 		serverErr = s.start()
@@ -85,6 +83,7 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	s.logger.Debug("Linko is shutting down")
 
 	if err := s.shutdown(shutdownCtx); err != nil {
 		s.logger.Error(fmt.Sprintf("failed to shutdown server: %v", err))
