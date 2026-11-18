@@ -23,8 +23,16 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 			return nil, nil, fmt.Errorf("failed to open log file: %w", err)
 		}
 		bufferedFile := bufio.NewWriterSize(file, 8192)
-		multiWriter := io.MultiWriter(os.Stderr, bufferedFile)
-		return slog.New(slog.NewTextHandler(multiWriter, nil)), closeFunc(func() error {
+		fileHandler := slog.NewTextHandler(bufferedFile, &slog.HandlerOptions {
+			Level: slog.LevelInfo,
+		})
+		stderHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions {
+			Level: slog.LevelDebug,
+		})
+		return slog.New(slog.NewMultiHandler(
+				fileHandler,
+				stderHandler,
+			)), closeFunc(func() error {
 			if err := bufferedFile.Flush(); err != nil {
 				return err
 			}
@@ -34,7 +42,9 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 			return nil
 		}), nil
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, nil)), closeFunc(func() error { return nil }), nil
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+	})), closeFunc(func() error { return nil }), nil
 }
 
 func main() {
