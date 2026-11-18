@@ -22,7 +22,7 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 			return nil, nil, fmt.Errorf("failed to open log file: %w", err)
 		}
 		bufferedFile := bufio.NewWriterSize(file, 8192)
-		infoHandler := slog.NewTextHandler(bufferedFile, &slog.HandlerOptions {
+		infoHandler := slog.NewJSONHandler(bufferedFile, &slog.HandlerOptions {
 			Level: slog.LevelInfo,
 		})
 		debugHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions {
