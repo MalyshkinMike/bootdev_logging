@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"golang.org/x/crypto/bcrypt"
 	"log/slog"
+	pkgerr "github.com/pkg/errors"
 )
 
 type contextKey string
@@ -36,7 +37,7 @@ func (s *server) authMiddleware(next http.Handler) http.Handler {
 			s.logger.Error(
 				"error validating password",
 				slog.String("user", username),
-				slog.String("error", err.Error()),
+				slog.Any("error", err),
 			)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
@@ -60,7 +61,7 @@ func (s *server) validatePassword(password, stored string) (bool, error) {
 //			"error validating password", 
 //			slog.String("error", err.Error()),
 //		)
-		return false, err
+		return false, pkgerr.WithStack(err)
 	}
 	return true, nil
 }

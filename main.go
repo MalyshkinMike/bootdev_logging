@@ -8,43 +8,10 @@ import (
 	"syscall"
 	"time"
 	"log/slog"
-	"bufio"
 	"fmt"
 	"boot.dev/linko/internal/store"
 )
 
-type closeFunc func() error
-
-func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
-	if logFilePath != "" {
-		file, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to open log file: %w", err)
-		}
-		bufferedFile := bufio.NewWriterSize(file, 8192)
-		infoHandler := slog.NewJSONHandler(bufferedFile, &slog.HandlerOptions {
-			Level: slog.LevelInfo,
-		})
-		debugHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions {
-			Level: slog.LevelDebug,
-		})
-		return slog.New(slog.NewMultiHandler(
-				infoHandler,
-				debugHandler,
-			)), closeFunc(func() error {
-			if err := bufferedFile.Flush(); err != nil {
-				return err
-			}
-			if err = file.Close(); err != nil {
-				return err
-			}
-			return nil
-		}), nil
-	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
-	})), closeFunc(func() error { return nil }), nil
-}
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
