@@ -8,6 +8,7 @@ import (
 	pkgerr "github.com/pkg/errors"
 	"errors"
 	"boot.dev/linko/internal/linkoerr"
+	"boot.dev/linko/internal/build"
 )
 
 type closeFunc func() error
@@ -72,10 +73,15 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 			Level: slog.LevelDebug,
 			ReplaceAttr: replaceAttr,
 		})
-		return slog.New(slog.NewMultiHandler(
+		logger := slog.New(slog.NewMultiHandler(
 				infoHandler,
 				debugHandler,
-			)), closeFunc(func() error {
+			))
+		logger = logger.With(
+			slog.String("git_sha", build.GitSHA),
+			slog.String("build_time", build.BuildTime),
+		)
+		return logger, closeFunc(func() error {
 			if err := bufferedFile.Flush(); err != nil {
 				return err
 			}
@@ -85,8 +91,13 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 			return nil
 		}), nil
 	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 		Level: slog.LevelDebug,
 		ReplaceAttr: replaceAttr,
-	})), closeFunc(func() error { return nil }), nil
+	}))
+	logger = logger.With(
+		slog.String("git_sha", build.GitSHA),
+		slog.String("build_time", build.BuildTime),
+	)
+	return logger, closeFunc(func() error { return nil }), nil
 }
