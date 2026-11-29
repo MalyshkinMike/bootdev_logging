@@ -59,6 +59,8 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 }
 
 func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
+	env := os.Getenv("ENV")
+	hostname, _ := os.Hostname()
 	if logFilePath != "" {
 		file, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
 		if err != nil {
@@ -80,6 +82,8 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 		logger = logger.With(
 			slog.String("git_sha", build.GitSHA),
 			slog.String("build_time", build.BuildTime),
+			slog.String("env", env),
+			slog.String("hostname", hostname),
 		)
 		return logger, closeFunc(func() error {
 			if err := bufferedFile.Flush(); err != nil {
@@ -98,6 +102,8 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 	logger = logger.With(
 		slog.String("git_sha", build.GitSHA),
 		slog.String("build_time", build.BuildTime),
+		slog.String("env", env),
+		slog.String("hostname", hostname),
 	)
 	return logger, closeFunc(func() error { return nil }), nil
 }
