@@ -43,6 +43,14 @@ const logContextKey contextKey = "log_context"
 
 type LogContext struct {
 	Username string
+	Error error
+}
+
+func httpError(ctx context.Context, w http.ResponseWriter, status int, err error) {
+	if logCtx, ok := ctx.Value(logContextKey).(*LogContext); ok {
+		logCtx.Error = err
+	}
+	http.Error(w, err.Error(), status)
 }
 
 func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
@@ -50,7 +58,7 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			spyReader := &spyReadCloser{ReadCloser: r.Body}
 			spyWriter := &spyResponceWriter{ResponseWriter: w}
-			logCtx := &LogContext{ Username: "" }
+			logCtx := &LogContext{ Username: "", Error: nil }
 			r = r.WithContext(context.WithValue(r.Context(), logContextKey, logCtx))
 			r.Body = spyReader
 			start := time.Now()
@@ -63,9 +71,13 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 				slog.Int("request_body_bytes", spyReader.bytesRead),
 				slog.Int("response_status", spyWriter.statusCode),
 				slog.Int("response_body_bytes", spyWriter.bytesWritten),
+				slog.String("request_id", spyWriter.Header().Get("X-Request-ID")),
 			}
 			if logCtx.Username != "" {
 				attrs = append(attrs, slog.String("user", logCtx.Username))
+			}
+			if logCtx.Error != nil {
+				attrs = append(attrs, slog.Any("error", logCtx.Error))
 			}
 			logger.Info(
 				"Served request",

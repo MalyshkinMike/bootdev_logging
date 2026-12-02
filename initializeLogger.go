@@ -9,6 +9,8 @@ import (
 	"errors"
 	"boot.dev/linko/internal/linkoerr"
 	"boot.dev/linko/internal/build"
+	"github.com/lmittmann/tint"
+	"github.com/mattn/go-isatty"
 )
 
 type closeFunc func() error
@@ -61,30 +63,35 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 	env := os.Getenv("ENV")
 	hostname, _ := os.Hostname()
+	handlers := []slog.Handler{
+		tint.NewTextHandler(os.Stderr, &tint.Options{
+			Level:				slog.LevelDebug,
+			ReplaceAttr:	replaceAttr,
+			NoColor:			!(isatty.IsTerminal(os.Stderr.Fd()) || isatty.IsCygwinTerminal(os.Stderr.Fd())),
+		}),
+	}
+	closers := []closeFunc{}
+
 	if logFilePath != "" {
 		file, err := os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to open log file: %w", err)
 		}
 		bufferedFile := bufio.NewWriterSize(file, 8192)
-		infoHandler := slog.NewJSONHandler(bufferedFile, &slog.HandlerOptions {
+		handlers.append(handlers, slog.NewJSONHandler(bufferedFile, &slog.HandlerOptions {
 			Level: slog.LevelInfo,
 			ReplaceAttr: replaceAttr,
-		})
-		debugHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions {
-			Level: slog.LevelDebug,
-			ReplaceAttr: replaceAttr,
-		})
-		logger := slog.New(slog.NewMultiHandler(
-				infoHandler,
-				debugHandler,
-			))
-		logger = logger.With(
-			slog.String("git_sha", build.GitSHA),
-			slog.String("build_time", build.BuildTime),
-			slog.String("env", env),
-			slog.String("hostname", hostname),
-		)
+		}))
+		closeFunc := func() error {
+			if err := bufferedFile.Flush(); err != nil {
+				return fmt.Errorf("failed to flush log file: %w", err)
+			}
+			if err := file.Close(); err != nil {
+				return fmt.Errorf("failed to close log file: %w", err)
+			}
+			return nil
+		}
+		closers = append(closers, closeFunc)
 		return logger, closeFunc(func() error {
 			if err := bufferedFile.Flush(); err != nil {
 				return err
@@ -95,15 +102,21 @@ func initializeLogger(logFilePath string) (*slog.Logger, closeFunc, error) {
 			return nil
 		}), nil
 	}
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-		Level: slog.LevelDebug,
-		ReplaceAttr: replaceAttr,
-	}))
+	closer := func() error {
+		var errs []error
+		for _, closerFunc := range closers {
+			if err := close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		return errors.Join(errs...)
+	}
+	logger := slog.New(slog.NewMultiHandler(handlers...))
 	logger = logger.With(
 		slog.String("git_sha", build.GitSHA),
 		slog.String("build_time", build.BuildTime),
 		slog.String("env", env),
 		slog.String("hostname", hostname),
 	)
-	return logger, closeFunc(func() error { return nil }), nil
+	return logger, closer, nil
 }
